@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Position Range Replay</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #193027; background: #f2f4ed; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1050px; margin: auto; padding: clamp(18px, 5vw, 60px); }
+  h1 { margin: .15em 0; font: 600 clamp(2.35rem, 7vw, 4.5rem)/1.04 Georgia, serif; letter-spacing: -.04em; }
+  p { margin: .5rem 0; }
+  header { border-bottom: 1px solid #b8c7bd; padding-bottom: 20px; }
+  .pool { font-weight: 750; text-transform: uppercase; letter-spacing: .1em; font-size: .78rem; }
+  .muted { color: #426053; }
+  form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 22px 0 12px; }
+  label { display: grid; gap: 4px; font-weight: 700; }
+  select, button { font: inherit; min-height: 44px; padding: 7px 13px; border-radius: 7px; }
+  select { background: #fff; border: 1px solid #8a9f91; color: inherit; }
+  button { cursor: pointer; border: 1px solid #193027; background: #193027; color: white; }
+  #export-status { min-height: 1.5em; font-size: .9rem; color: #426053; margin: 0 0 10px; }
+  :focus-visible { outline: 3px solid #9d5100; outline-offset: 3px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .metric { border: 1px solid #c9d4ca; border-radius: 10px; background: #fff; padding: 12px 16px; }
+  .metric:last-child { background: #d9ebd8; border-color: #a8c7a9; }
+  output { display: block; font: 600 clamp(1.65rem, 4vw, 2.35rem)/1.2 Georgia, serif; font-variant-numeric: tabular-nums; }
+  figure { margin: 20px 0 0; border-radius: 12px; background: #fff; border: 1px solid #c9d4ca; padding: 12px 14px; }
+  canvas { width: 100%; height: clamp(210px, 35vw, 320px); display: block; }
+  figcaption { font-size: .9rem; color: #426053; }
+  figcaption strong { color: #193027; }
+  footer { margin-top: 16px; font-size: .88rem; color: #426053; }
+  a { color: #215d4a; }
+  @media (max-width: 620px) {
+    .cards { grid-template-columns: 1fr; }
+    .metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="pool">Orca SOL / USDC</p>
+    <h1>Position Range Replay</h1>
+    <p>Compare a fixed liquidity range with holding the same starting tokens.</p>
+    <p id="window" class="muted"></p>
+  </header>
+  <form>
+    <label for="range">Range · USDC per SOL
+      <select id="range">
+        <option value="focused">69–79</option>
+        <option value="wide">55–90</option>
+      </select>
+    </label>
+    <button id="download" type="button">Download hourly CSV</button>
+  </form>
+  <p id="export-status" role="status"></p>
+  <section class="cards" aria-label="Ending values in USDC" aria-live="polite">
+    <div class="metric">LP before fees <output id="lp"></output></div>
+    <div class="metric">Hold same tokens <output id="hold"></output></div>
+    <div class="metric">Fees needed to match hold <output id="gap"></output></div>
+  </section>
+  <figure>
+    <canvas id="chart" role="img"></canvas>
+    <figcaption><strong id="range-result"></strong> · Dark line: SOL hourly close. Shaded band: selected LP range.</figcaption>
+  </figure>
+  <footer>
+    <p>Each scenario starts with 1,000 USDC and has its own matched hold comparison. Modeled entry and exit cost is zero. Actual fees earned are unknown.</p>
+    <p><a href="https://www.geckoterminal.com/solana/pools/Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE">On-chain data provided by GeckoTerminal</a>. Continuous price limits and candle closes are used to model inventory.</p>
+  </footer>
+</main>
+<script id="data" type="application/json">%%SCENARIOS%%</script>
+<script>
+  const get = id => document.getElementById(id);
+  const scenarios = JSON.parse(get("data").textContent);
+  const range = get("range");
+  const chart = get("chart");
+  const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const format = amount => money.format(amount) + " USDC";
+  const date = timestamp => new Intl.DateTimeFormat("en-GB", {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC"
+  }).format(new Date(timestamp));
+
+  function draw(scenario) {
+    const { summary, prices } = scenario;
+    const width = chart.clientWidth;
+    const height = chart.clientHeight;
+    const scale = window.devicePixelRatio;
+    chart.width = Math.round(width * scale);
+    chart.height = Math.round(height * scale);
+    const ctx = chart.getContext("2d");
+    ctx.scale(scale, scale);
+    const left = 38, right = width - 10, top = 13, bottom = height - 30;
+    // Keep the vertical scale constant across the two presets.
+    const high = Math.ceil(Math.max(...prices, scenarios.wide.summary.upper_usdc_per_sol) / 10) * 10;
+    const low = Math.floor(Math.min(...prices, scenarios.wide.summary.lower_usdc_per_sol) / 10) * 10;
+    const y = price => bottom - (price - low) / (high - low) * (bottom - top);
+    const upper = y(summary.upper_usdc_per_sol), lower = y(summary.lower_usdc_per_sol);
+    ctx.fillStyle = "#d9ebd8";
+    ctx.fillRect(left, upper, right - left, lower - upper);
+    ctx.font = "11px system-ui";
+    ctx.textBaseline = "middle";
+    for (let price = low; price <= high; price += 10) {
+      ctx.fillStyle = "#426053";
+      ctx.fillText(String(price), 7, y(price));
+      ctx.strokeStyle = "#d4ded6";
+      ctx.beginPath();
+      ctx.moveTo(left, y(price));
+      ctx.lineTo(right, y(price));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "#193027";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    prices.forEach((price, i) => {
+      const x = left + i / (prices.length - 1) * (right - left);
+      if (i === 0) ctx.moveTo(x, y(price));
+      else ctx.lineTo(x, y(price));
+    });
+    ctx.stroke();
+    ctx.fillStyle = "#426053";
+    ctx.fillText(date(summary.start_utc), left, height - 10);
+    ctx.textAlign = "right";
+    ctx.fillText(date(summary.end_utc) + " UTC", right, height - 10);
+  }
+
+  function render() {
+    const scenario = scenarios[range.value];
+    const { summary } = scenario;
+    get("window").textContent = date(summary.start_utc) + " – " + date(summary.end_utc) +
+      " UTC · " + summary.elapsed_hours + " hours after entry";
+    get("lp").textContent = format(summary.end_lp_usdc_ex_fees);
+    get("hold").textContent = format(summary.end_hold_usdc);
+    get("gap").textContent = format(summary.fees_needed_to_match_hold_usdc);
+    const outside = summary.below_at_close_hours + summary.above_at_close_hours;
+    get("range-result").textContent = outside + " of " + summary.elapsed_hours + " closes outside the range";
+    chart.setAttribute("aria-label", "Hourly SOL price in USDC, " +
+      summary.lower_usdc_per_sol + " to " + summary.upper_usdc_per_sol + " range. " +
+      get("range-result").textContent);
+    draw(scenario);
+  }
+
+  range.addEventListener("change", () => {
+    get("export-status").textContent = "";
+    render();
+  });
+  new ResizeObserver(() => draw(scenarios[range.value])).observe(chart);
+  get("download").addEventListener("click", () => {
+    const { csv, summary } = scenarios[range.value];
+    const href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = "orca-replay-" + summary.lower_usdc_per_sol + "-" + summary.upper_usdc_per_sol + ".csv";
+    link.click();
+    get("export-status").textContent = "CSV download started: " + summary.complete_bars + " hourly rows.";
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  });
+  render();
+</script>
+</body>
+</html>

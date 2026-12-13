@@ -1,0 +1,21 @@
+{
+  "start_utc": "2026-12-01T06:00:00Z",
+  "end_utc": "2026-12-08T05:00:00Z",
+  "complete_bars": 168,
+  "elapsed_hours": 167,
+  "entry_budget_usdc": 1000,
+  "initial_sol": 7.402047350142252,
+  "initial_usdc": 456.74428927535456,
+  "lower_usdc_per_sol": 69,
+  "upper_usdc_per_sol": 79,
+  "end_lp_usdc_ex_fees": 824.1790471480401,
+  "end_hold_usdc": 898.1656852170479,
+  "end_gap_usdc_ex_fees": 73.98663806900777,
+  "modeled_total_cost_usdc": 0,
+  "fees_needed_to_match_hold_usdc": 73.98663806900777,
+  "below_at_close_hours": 117,
+  "above_at_close_hours": 0,
+  "candles_with_extrema_outside": 119,
+  "fees_earned_usdc": null,
+  "source": "https://api.geckoterminal.com/api/v2/networks/solana/pools/Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE/ohlcv/hour?aggregate=1&limit=169&currency=token&token=So11111111111111111111111111111111111111112"
+}
